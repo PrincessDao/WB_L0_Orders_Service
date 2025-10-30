@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15.2
+    container_name: wb-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orders
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - wb-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orders"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  nats-streaming:
+    image: nats-streaming:latest
+    container_name: nats-streaming
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    command:
+      - "--store"
+      - "file"
+      - "--dir"
+      - "/data"
+      - "--cluster_id"
+      - "test-cluster"
+      - "--http_port"
+      - "8222"
+    volumes:
+      - nats_data:/data
+    networks:
+      - wb-network
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 8222 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wb-l0-orders-service
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: orders
+      DB_SSLMODE: disable
+      NATS_CLUSTER_ID: test-cluster
+      NATS_CLIENT_ID: wb-l0-orders-service
+      NATS_URL: nats://nats-streaming:4222
+      NATS_SUBJECT: orders
+      HTTP_PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats-streaming:
+        condition: service_started
+    networks:
+      - wb-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  nats_data:
+
+networks:
+  wb-network:
+    driver: bridge
