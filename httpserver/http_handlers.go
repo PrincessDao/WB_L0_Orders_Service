@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+
+	"wb-l0-orders-service/api/dto"
 	"wb-l0-orders-service/usecase"
 )
 
@@ -12,9 +14,7 @@ type Handlers struct {
 }
 
 func NewHandlers(service *usecase.OrderService) *Handlers {
-	return &Handlers{
-		service: service,
-	}
+	return &Handlers{service: service}
 }
 
 func (h *Handlers) HealthCheckHandler(w http.ResponseWriter, r *http.Request) {
@@ -27,12 +27,10 @@ func (h *Handlers) HealthCheckHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handlers) GetOrderHandler(w http.ResponseWriter, r *http.Request) {
 	h.setupCORSHeaders(w)
-
 	if r.Method == "OPTIONS" {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-
 	if r.Method != "GET" {
 		http.Error(w, "Метод не разрешен", http.StatusMethodNotAllowed)
 		return
@@ -45,7 +43,6 @@ func (h *Handlers) GetOrderHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("Получен запрос для заказа: %s", orderID)
-
 	orderData, err := h.service.GetOrder(orderID)
 	if err != nil {
 		log.Printf("Заказ не найден: %s, ошибка: %v", orderID, err)
@@ -53,7 +50,8 @@ func (h *Handlers) GetOrderHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.sendJSONResponse(w, orderData, orderID)
+	dtoOrder := dto.FromDomain(orderData)
+	h.sendJSONResponse(w, dtoOrder, orderID)
 }
 
 func (h *Handlers) NotFoundHandler(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +78,6 @@ func (h *Handlers) extractOrderID(r *http.Request) string {
 
 func (h *Handlers) sendJSONResponse(w http.ResponseWriter, data interface{}, orderID string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-
 	jsonEncoder := json.NewEncoder(w)
 	jsonEncoder.SetIndent("", "  ")
 	if err := jsonEncoder.Encode(data); err != nil {
@@ -88,6 +85,5 @@ func (h *Handlers) sendJSONResponse(w http.ResponseWriter, data interface{}, ord
 		http.Error(w, "Внутренняя ошибка сервера", http.StatusInternalServerError)
 		return
 	}
-
 	log.Printf("Заказ %s успешно отправлен", orderID)
 }

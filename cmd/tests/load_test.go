@@ -133,7 +133,6 @@ func TestLoadJSONOperations(t *testing.T) {
 				return
 			}
 
-			// Проверяем больше полей
 			if decodedOrder.OrderUID != order.OrderUID {
 				t.Errorf("OrderUID не совпадает после маршалинга")
 			}
@@ -224,7 +223,6 @@ func TestLoadConcurrentAccess(t *testing.T) {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			// Читаем все основные поля
 			_ = order.OrderUID
 			_ = order.TrackNumber
 			_ = order.Entry

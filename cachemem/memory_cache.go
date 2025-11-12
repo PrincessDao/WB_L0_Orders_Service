@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"sync"
 
-	domain "wb-l0-orders-service/domain"
+	"wb-l0-orders-service/domain"
 )
 
 type Repository interface {
 	ListAll(ctx context.Context) ([]*domain.Order, error)
+	Get(orderUID string) (*domain.Order, bool)
+	Set(order *domain.Order) bool
+	Size() int
+	Delete(orderUID string)
+	LoadFromRepo(ctx context.Context, repo Repository) error
 }
 
 type Cache struct {
@@ -21,14 +26,6 @@ func New() *Cache {
 	return &Cache{
 		data: make(map[string]*domain.Order),
 	}
-}
-
-func NewFromRepo(ctx context.Context, repo Repository) (*Cache, error) {
-	c := New()
-	if err := c.LoadFromRepo(ctx, repo); err != nil {
-		return nil, err
-	}
-	return c, nil
 }
 
 func deepCopy(src *domain.Order) (*domain.Order, error) {
@@ -60,27 +57,12 @@ func (c *Cache) Get(orderUID string) (*domain.Order, bool) {
 	return clone, true
 }
 
-func (c *Cache) Set(order *domain.Order) (updated bool) {
+func (c *Cache) Set(order *domain.Order) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, updated = c.data[order.OrderUID]
+	_, updated := c.data[order.OrderUID]
 	c.data[order.OrderUID] = order
-	return
-}
-
-func (c *Cache) GetAll() map[string]*domain.Order {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	result := make(map[string]*domain.Order)
-	for k, v := range c.data {
-		copy, err := deepCopy(v)
-		if err != nil {
-			result[k] = v
-			continue
-		}
-		result[k] = copy
-	}
-	return result
+	return updated
 }
 
 func (c *Cache) Size() int {
@@ -106,4 +88,19 @@ func (c *Cache) LoadFromRepo(ctx context.Context, repo Repository) error {
 		c.data[o.OrderUID] = o
 	}
 	return nil
+}
+
+func (c *Cache) ListAll(ctx context.Context) ([]*domain.Order, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	result := make([]*domain.Order, 0, len(c.data))
+	for _, v := range c.data {
+		copy, err := deepCopy(v)
+		if err != nil {
+			result = append(result, v)
+			continue
+		}
+		result = append(result, copy)
+	}
+	return result, nil
 }

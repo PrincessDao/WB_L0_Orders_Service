@@ -1,72 +1,64 @@
 package usecase
 
 import (
+	"context"
 	"log"
-	cachemem "wb-l0-orders-service/cachemem"
-	domain "wb-l0-orders-service/domain"
+
+	"wb-l0-orders-service/cachemem"
+	"wb-l0-orders-service/domain"
 	"wb-l0-orders-service/repository"
 )
 
 type OrderService struct {
-	cache *cachemem.Cache
-	repo  *repository.PostgresRepository
+	cache cachemem.Repository
+	repo  repository.OrderRepository
 }
 
-func NewOrderService(repo *repository.PostgresRepository) *OrderService {
-	service := &OrderService{
-		cache: cachemem.New(),
+func NewOrderService(repo repository.OrderRepository, cache cachemem.Repository) *OrderService {
+	s := &OrderService{
+		cache: cache,
 		repo:  repo,
 	}
+	_ = s.loadCacheFromStorage()
+	return s
+}
 
-	if restoreErr := service.loadCacheFromStorage(); restoreErr != nil {
-		log.Printf("Предупреждение: не удалось восстановить кэш: %v", restoreErr)
+func (s *OrderService) loadCacheFromStorage() error {
+	orders, err := s.repo.ListAll(context.Background())
+	if err != nil {
+		return err
 	}
-
-	return service
+	for _, o := range orders {
+		s.cache.Set(o)
+	}
+	return nil
 }
 
 func (s *OrderService) GetOrder(orderUID string) (*domain.Order, error) {
-	if cachedOrder, found := s.cache.Get(orderUID); found {
-		log.Printf("Заказ %s найден в кэше", orderUID)
-		return cachedOrder, nil
+	if o, ok := s.cache.Get(orderUID); ok {
+		return o, nil
 	}
-
-	orderData, err := s.repo.GetOrderByUID(orderUID)
+	o, err := s.repo.GetByUID(context.Background(), orderUID)
 	if err != nil {
 		return nil, err
 	}
+	s.cache.Set(o)
+	return o, nil
+}
 
-	s.cache.Set(orderData)
-	log.Printf("Заказ %s загружен из БД и сохранен в кэш", orderUID)
-
-	return orderData, nil
+func (s *OrderService) SaveOrderContext(ctx context.Context, order *domain.Order) error {
+	if err := s.repo.Save(ctx, order); err != nil {
+		return err
+	}
+	s.cache.Set(order)
+	log.Printf("Order %s saved to repo and cache", order.OrderUID)
+	return nil
 }
 
 func (s *OrderService) SaveOrder(order *domain.Order) error {
-	if saveErr := s.repo.SaveOrder(order); saveErr != nil {
-		return saveErr
-	}
-
-	s.cache.Set(order)
-
-	log.Printf("Заказ %s сохранен в БД и кэш", order.OrderUID)
-	return nil
+	return s.SaveOrderContext(context.Background(), order)
 }
 
 func (s *OrderService) GetCacheSize() int {
 	return s.cache.Size()
-}
-
-func (s *OrderService) loadCacheFromStorage() error {
-	ordersList, err := s.repo.GetAllOrders()
-	if err != nil {
-		return err
-	}
-
-	for i := range ordersList {
-		s.cache.Set(&ordersList[i])
-	}
-
-	log.Printf("Кэш восстановлен с %d заказами", len(ordersList))
-	return nil
 }
